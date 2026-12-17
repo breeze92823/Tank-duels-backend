@@ -1,58 +1,42 @@
 import assert from "assert";
 
-import { CURRENCY_MAX } from "../src/constants.js";
+import { COINS_MAX, UPGRADE_LEVEL_MAX } from "../src/constants.js";
 import { sanitizeProgress } from "../src/sanitize.js";
 
 describe("sanitizeProgress", () => {
-  it("rejects non-objects and bounds numbers", () => {
+  it("rejects non-objects and keeps only known, bounded fields", () => {
     assert.strictEqual(sanitizeProgress(null), null);
     assert.strictEqual(sanitizeProgress([1]), null);
-    const out = sanitizeProgress({ trophies: 1e40, gems: -5, energy: NaN, rebirths: 3.7, autoRebirth: "yes", hack: "x" })!;
-    assert.strictEqual(out.trophies, CURRENCY_MAX);
-    assert.strictEqual(out.gems, 0);
-    assert.strictEqual(out.energy, undefined);
-    assert.strictEqual(out.rebirths, 3);
-    assert.strictEqual(out.autoRebirth, undefined);
-    assert.ok(!("hack" in out));
+    const out: any = sanitizeProgress({ coins: 1e99, wins: -4, best: 7.9, round: 0, hack: 1, tutorialDone: "yes" });
+    assert.strictEqual(out.coins, COINS_MAX);
+    assert.strictEqual(out.wins, 0);
+    assert.strictEqual(out.best, 7);
+    assert.strictEqual(out.round, 1);
+    assert.ok(!("hack" in out) && !("tutorialDone" in out));
+    assert.deepStrictEqual(sanitizeProgress({ coins: NaN }), {});
   });
 
-  it("keeps well-formed catalog ids and only equips an owned one", () => {
-    const out = sanitizeProgress({ boats: ["raft", "canoe", "canoe", "Bad Id!", 7], boat: "canoe", engines: ["basic", "ladder-3"], engine: "ladder-9" })!;
-    assert.deepStrictEqual(out.boats, ["raft", "canoe"]);
-    assert.strictEqual(out.boat, "canoe");
-    assert.deepStrictEqual(out.engines, ["basic", "ladder-3"]);
-    assert.strictEqual(out.engine, undefined);
-    assert.strictEqual(sanitizeProgress({ partner: "" })!.partner, "");
-    assert.strictEqual(sanitizeProgress({ trail: "waterRipple" })!.trail, "waterRipple");
+  it("bounds upgrade levels and drops bad line ids", () => {
+    const out: any = sanitizeProgress({ levels: { armor: 99, engine: 0, "bad id": 3, main: "x", tracks: 4.7 } });
+    assert.deepStrictEqual(out.levels, { armor: UPGRADE_LEVEL_MAX, engine: 1, tracks: 4 });
   });
 
-  it("keeps well-formed pets and caps the equipped ones at the slots", () => {
-    const out = sanitizeProgress({
-      petSlots: 2,
-      pets: [
-        { kind: "dog", tier: 0, equipped: true, locked: false },
-        { kind: "cat", tier: 1.5, equipped: true },
-        { kind: "Bad Id!", tier: 0 },
-        { kind: "fox", tier: 2, equipped: true, locked: true },
-        { kind: "bear", tier: 0, equipped: true },
-        "x",
-      ],
-    })!;
-    assert.deepStrictEqual(sanitizeProgress({ eggsSeen: ["dog", "dog", "Bad Id!", "dragon"] })!.eggsSeen, ["dog", "dragon"]);
-    const worlds = sanitizeProgress({ world: "city", worldsUnlocked: ["city", "city", "Bad Id!"] })!;
-    assert.deepStrictEqual([worlds.world, worlds.worldsUnlocked], ["city", ["city"]]);
-    assert.strictEqual(sanitizeProgress({ world: "Bad World!" })!.world, undefined);
-    assert.deepStrictEqual(out.pets, [
-      { kind: "dog", tier: 0, equipped: true, locked: false },
-      { kind: "fox", tier: 2, equipped: true, locked: true },
-      { kind: "bear", tier: 0, equipped: false, locked: false },
-    ]);
+  it("keeps owned ids unique and slot loadouts well-formed (support may be null)", () => {
+    const out: any = sanitizeProgress({
+      weapons: ["cannon", "cannon", "napalm", "bad id", 7],
+      loadout: { main: "cannon", secondary: "napalm", support: null, evil: { x: 1 } },
+      paints: ["default", "red"],
+      paint: "red",
+    });
+    assert.deepStrictEqual(out.weapons, ["cannon", "napalm"]);
+    assert.deepStrictEqual(out.loadout, { main: "cannon", secondary: "napalm", support: null });
+    assert.deepStrictEqual(out.paints, ["default", "red"]);
+    assert.strictEqual(out.paint, "red");
+    assert.strictEqual(sanitizeProgress({ paint: "no good" })!.paint, undefined);
   });
 
-  it("bounds the Online Gifts state", () => {
-    const out = sanitizeProgress({ giftTime: -4, giftsClaimed: [0, 0, 3, 99, "1"], potions: { golden: 2.9, "bad id": 1, doubleWin: "x" } })!;
-    assert.strictEqual(out.giftTime, 0);
-    assert.deepStrictEqual(out.giftsClaimed, [0, 3]);
-    assert.deepStrictEqual(out.potions, { golden: 2 });
+  it("bounds Bot Hunt progress", () => {
+    const out: any = sanitizeProgress({ hunt: { top: 5.5, stars: { "1": 3, "2": 9, "x": 1, "3": 0 } } });
+    assert.deepStrictEqual(out.hunt, { top: 5, stars: { "1": 3, "2": 3 } });
   });
 });

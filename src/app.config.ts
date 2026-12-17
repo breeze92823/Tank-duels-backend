@@ -2,15 +2,18 @@ import cors from "cors";
 import { defineServer, defineRoom, monitor, playground, WebSocketTransport } from "colyseus";
 
 import { WorldRoom } from "./rooms/WorldRoom.js";
+import { FfaRoom } from "./rooms/FfaRoom.js";
 import { MAX_PAYLOAD_BYTES } from "./constants.js";
 
 const server = defineServer({
-  // saveProgress carries the owned boats/engines/trails/pets, over the default 4 KB message cap.
+  // saveProgress carries the whole tank profile (levels, weapons, paints, hunt), over the default 4 KB message cap.
   transport: new WebSocketTransport({ maxPayload: MAX_PAYLOAD_BYTES }),
 
   rooms: {
     // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo.
     world: defineRoom(WorldRoom),
+    // Free-for-All matches (FfaRoom.ts): joinOrCreate("ffa", { band, ... }) groups players by Power band.
+    ffa: defineRoom(FfaRoom).filterBy(["band"]),
   },
 
   express: (app) => {

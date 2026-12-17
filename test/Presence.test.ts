@@ -2,57 +2,63 @@ import assert from "assert";
 import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
-import { WorldState } from "../src/rooms/schema/WorldState.js";
-import { AVATAR_MAX_LEN, POSE_BOUNDS, PRESENCE_PETS_MAX } from "../src/constants.js";
+import { PlayerState, WorldState } from "../src/rooms/schema/WorldState.js";
+import { applyAvatar, applyEmote, applyLook, applyPose, chatText } from "../src/presence.js";
+import { AVATAR_MAX_LEN, CHAT_MAX_LEN, POSE_BOUNDS } from "../src/constants.js";
 import { sleep } from "./fakePlayers.js";
 import { testServer } from "./server.js";
 
-describe("presence", () => {
+describe("presence (pure)", () => {
+  it("bounds the pose and normalises the rotation", () => {
+    const p = new PlayerState();
+    applyPose(p, { x: 1e9, y: -1e9, z: 12.5, qx: 0, qy: 2, qz: 0, qw: 0, turret: 7, gun: 5, speed: 1e6, area: "hub" });
+    assert.strictEqual(p.x, POSE_BOUNDS.xz);
+    assert.strictEqual(p.y, POSE_BOUNDS.yMin);
+    assert.strictEqual(p.z, 12.5);
+    assert.ok(Math.abs(p.qy - 1) < 1e-6);
+    assert.ok(Math.abs(p.turret - (7 - 2 * Math.PI)) < 1e-5);
+    assert.strictEqual(p.gun, 1);
+    assert.strictEqual(p.speed, POSE_BOUNDS.speed);
+    assert.strictEqual(p.area, "hub");
+    applyPose(p, { x: NaN, area: "mars" });
+    assert.strictEqual(p.x, POSE_BOUNDS.xz, "a bad number is dropped");
+    assert.strictEqual(p.area, "hub", "unknown areas are ignored");
+  });
+
+  it("bounds the look, avatar, emote and chat", () => {
+    const p = new PlayerState();
+    applyLook(p, { paint: "crimson", tiers: { armor: 99, "bad id": 3, main: 0 }, loadout: { main: "railgun", secondary: "x y", support: null } });
+    assert.strictEqual(p.paint, "crimson");
+    assert.strictEqual(p.tiers, "armor:25,main:1");
+    assert.strictEqual(p.loadout, "railgun,,");
+    applyAvatar(p, { avatar: "x".repeat(AVATAR_MAX_LEN + 1) });
+    assert.strictEqual(p.avatar, "");
+    applyEmote(p, { id: "000000000000000000000e01" }, 5);
+    assert.strictEqual(p.emote, "000000000000000000000e01");
+    assert.strictEqual(p.emoteAt, 5);
+    assert.strictEqual(chatText({ text: "  hi\u0007there " + "y".repeat(500) }).length, CHAT_MAX_LEN);
+    assert.strictEqual(chatText({ text: 4 }), "");
+  });
+});
+
+describe("presence (room)", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
   before(async () => (colyseus = await testServer()));
   beforeEach(async () => await colyseus.cleanup());
 
-  it("takes the pose, gear and look from the join options", async () => {
+  it("relays poses and Hub chat to the others", async () => {
     const room = await colyseus.createRoom<WorldState>("world", {});
-    const a = await colyseus.connectTo(room, {
-      userId: "guest-a",
-      pose: { x: 3, y: 0.5, z: -12, yaw: Math.PI, speed: 4 },
-      loadout: { boat: "canoe", engine: "ladder-3", trail: "red", partner: "", pets: [{ kind: "dog", tier: 0 }], world: "city" },
-      avatar: '{"equipped":{}}',
-    });
-    await sleep(50);
-    const p = room.state.players.get(a.sessionId)!;
-    assert.deepStrictEqual([p.x, p.y, p.z, p.speed], [3, 0.5, -12, 4]);
-    assert.ok(Math.abs(Math.abs(p.yaw) - Math.PI) < 1e-5);
-    assert.deepStrictEqual([p.boat, p.engine, p.trail, p.partner, p.pets, p.world], ["canoe", "ladder-3", "red", "", "dog:0", "city"]);
-    assert.strictEqual(p.avatar, '{"equipped":{}}');
-  });
-
-  it("bounds poses and gear and relays them to the others", async () => {
-    const room = await colyseus.createRoom<WorldState>("world", {});
-    const a = await colyseus.connectTo(room, { userId: "guest-a" });
-    const b = await colyseus.connectTo(room, { userId: "guest-b" });
-    await sleep(50);
-    a.send("pose", { x: 1e9, y: "high", z: -1e12, yaw: 7, speed: -3 });
-    const pets = Array.from({ length: 20 }, () => ({ kind: "cat", tier: 1 }));
-    a.send("loadout", { boat: "Bad Id!", engine: "basic", trail: "", partner: "jester", pets: [...pets, { kind: "x", tier: 99 }], world: "Bad World!" });
-    a.send("setAvatar", { avatar: "x".repeat(AVATAR_MAX_LEN + 1) });
-    await sleep(100);
-    const p = room.state.players.get(a.sessionId)!;
-    assert.strictEqual(p.x, POSE_BOUNDS.xy);
-    assert.strictEqual(p.y, 0, "a non-number is ignored");
-    assert.strictEqual(p.z, -POSE_BOUNDS.z);
-    assert.ok(Math.abs(p.yaw - Math.atan2(Math.sin(7), Math.cos(7))) < 1e-5, "yaw wrapped to -PI..PI");
-    assert.strictEqual(p.speed, 0);
-    assert.strictEqual(p.boat, "", "a malformed id is ignored");
-    assert.strictEqual(p.world, "", "a malformed world is ignored");
-    assert.deepStrictEqual([p.engine, p.partner], ["basic", "jester"]);
-    assert.strictEqual(p.pets.split(",").length, PRESENCE_PETS_MAX);
-    assert.strictEqual(p.avatar, "", "an oversized look is ignored");
-
-    // b's synced copy of the roster sees a's presence.
-    const seen = (b.state as any).players.get(a.sessionId);
-    assert.strictEqual(seen.engine, "basic");
-    assert.strictEqual(seen.x, POSE_BOUNDS.xy);
+    const a = await colyseus.connectTo(room, { userId: "guest-a", username: "Ann" });
+    const b = await colyseus.connectTo(room, { userId: "guest-b", username: "Bo" });
+    const heard: any[] = [];
+    b.onMessage("chat", (m) => heard.push(m));
+    a.onMessage("chat", () => assert.fail("the sender does not get its own line"));
+    a.send("pose", { x: 3, y: 1, z: 4, qx: 0, qy: 0, qz: 0, qw: 1, area: "hub" });
+    await sleep(80);
+    a.send("chat", { text: "hello" });
+    a.send("chat", { text: "spam" }); // too soon
+    await sleep(120);
+    assert.strictEqual(room.state.players.get(a.sessionId)!.x, 3);
+    assert.deepStrictEqual(heard, [{ sessionId: a.sessionId, text: "hello" }]);
   });
 });
