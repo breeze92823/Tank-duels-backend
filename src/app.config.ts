@@ -2,7 +2,6 @@ import cors from "cors";
 import { defineServer, defineRoom, monitor, playground, WebSocketTransport } from "colyseus";
 
 import { WorldRoom } from "./rooms/WorldRoom.js";
-import { FfaRoom } from "./rooms/FfaRoom.js";
 import { MAX_PAYLOAD_BYTES } from "./constants.js";
 
 const server = defineServer({
@@ -10,10 +9,9 @@ const server = defineServer({
   transport: new WebSocketTransport({ maxPayload: MAX_PAYLOAD_BYTES }),
 
   rooms: {
-    // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo.
+    // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo. The only room:
+    // Bloxity pins each player to one room, so Free-for-All runs inside it (ffaArena.ts).
     world: defineRoom(WorldRoom),
-    // Free-for-All arenas (FfaRoom.ts): joinOrCreate("ffa", { hub: <world roomId>, ... }), one per Hub room.
-    ffa: defineRoom(FfaRoom).filterBy(["hub"]),
   },
 
   express: (app) => {

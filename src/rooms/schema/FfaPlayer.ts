@@ -1,6 +1,6 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
-// Free-for-All roster (rooms/FfaRoom.ts). Presence fields use the same names as the Hub's PlayerState so
+// Free-for-All roster entry (WorldState.ffa, ffaArena.ts). Presence fields use the same names as the Hub's PlayerState so
 // presence.ts bounds them the same way; the rest (armour, alive, kills, lives) is owned by the server.
 export const FfaPlayer = schema(
   {
@@ -39,11 +39,3 @@ export const FfaPlayer = schema(
   "FfaPlayer",
 );
 export type FfaPlayer = SchemaType<typeof FfaPlayer>;
-
-export const FfaState = schema(
-  {
-    players: t.map(FfaPlayer), // keyed by sessionId
-  },
-  "FfaState",
-);
-export type FfaState = SchemaType<typeof FfaState>;

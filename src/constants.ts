@@ -47,10 +47,9 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 // Guests are never persisted.
 export const GUEST_ID_PREFIX = "guest-";
 
-// Free-for-All (rooms/FfaRoom.ts, ffa.ts; client config.js FFA: keep the shared numbers in step).
+// Free-for-All (ffaArena.ts, ffa.ts; client config.js FFA: keep the shared numbers in step).
 // A drop-in respawn deathmatch in the arena (client ARENA.half = 70 m), real players only: one arena per
-// Hub room (client `joinOrCreate("ffa", { hub: <world roomId> })`, filtered by `hub`), open all the time,
-// join and leave whenever. The server owns armour, deaths, kills and respawns; each shooter's client
+// world room (its `ffa` roster, `ffaJoin` / `ffaLeave` messages), open all the time, join and leave whenever. The server owns armour, deaths, kills and respawns; each shooter's client
 // reports its hits and they are bounded here (hitBudget).
 export const FFA = {
   maxPlayers: ROOM_MAX_CLIENTS, // everyone in a Hub room fits in its arena

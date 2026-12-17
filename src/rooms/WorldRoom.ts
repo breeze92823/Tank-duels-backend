@@ -1,6 +1,6 @@
 import { Room, Client, CloseCode } from "colyseus";
 import { WorldState, PlayerState } from "./schema/WorldState.js";
-import { CHAT_MIN_GAP_MS, GUEST_ID_PREFIX, LEADERBOARD_EVERY_MS, RECONNECT_SECONDS, ROOM_MAX_CLIENTS } from "../constants.js";
+import { CHAT_MIN_GAP_MS, FFA, GUEST_ID_PREFIX, LEADERBOARD_EVERY_MS, RECONNECT_SECONDS, ROOM_MAX_CLIENTS } from "../constants.js";
 import { getPlayers, type PlayerDoc } from "../db.js";
 import { sanitizeProgress } from "../sanitize.js";
 import { ranksOf, topBoards } from "../leaderboard.js";
@@ -10,6 +10,7 @@ import { knobMessage, onKnobsChange } from "../events.js";
 import { track, untrack } from "../reports.js";
 import { earnVideo } from "../videoRewards.js";
 import { applyAvatar, applyEmote, applyLook, applyPose, chatText } from "../presence.js";
+import { FfaArena } from "../ffaArena.js";
 
 /**
  * Room every client joins via `client.joinOrCreate("world", { userId, username })`. Loads and
@@ -37,6 +38,8 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   // sessionIds whose current identity's save has been read: only these may write. A save sent
   // before the load answered would overwrite the stored progress with a fresh player's defaults.
   private loaded = new Set<string>();
+  // This room's Free-for-All arena (roster `state.ffa`).
+  private arena = new FfaArena(this.state.ffa, () => this.clients);
 
   messages = {
     // Debounced push of the client's whole progress. Upserts, so a first save creates the document.
@@ -105,10 +108,12 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     look: (client: Client, msg: unknown) => {
       const p = this.state.players.get(client.sessionId);
       if (p) applyLook(p, msg);
+      this.arena.look(client.sessionId, msg);
     },
     setAvatar: (client: Client, msg: unknown) => {
       const p = this.state.players.get(client.sessionId);
       if (p) applyAvatar(p, msg);
+      this.arena.avatar(client.sessionId, msg);
     },
     emote: (client: Client, msg: unknown) => {
       const p = this.state.players.get(client.sessionId);
@@ -124,6 +129,19 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       this.lastChat.set(client.sessionId, now);
       this.broadcast("chat", { sessionId: client.sessionId, text }, { except: client });
     },
+    // Free-for-All (ffaArena.ts): in and out of this room's arena, and what happens there.
+    ffaJoin: (client: Client, msg: { stats?: unknown; look?: unknown }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      p.area = "ffa"; // the Launch Pad counts them; their Hub tank hides at once
+      this.arena.join(client.sessionId, p, msg);
+    },
+    ffaLeave: (client: Client) => this.arena.leave(client.sessionId),
+    ffaPose: (client: Client, msg: unknown) => this.arena.pose(client.sessionId, msg),
+    ffaStats: (client: Client, msg: unknown) => this.arena.stats(client.sessionId, msg),
+    ffaHit: (client: Client, msg: { target?: unknown; amount?: unknown }) => this.arena.hit(client.sessionId, msg),
+    ffaRespawn: (client: Client) => this.arena.respawn(client.sessionId),
+    ffaFire: (client: Client, msg: { w?: unknown; p?: unknown; d?: unknown; v?: unknown; lock?: unknown }) => this.arena.fire(client.sessionId, msg),
     // Re-states identity after a login/logout that happens AFTER join (a guest who signs in
     // mid-session). The server answers with progress/noProgress for the new identity.
     identify: async (client: Client, msg: { username?: string; userId?: string; pfp?: string; token?: string }) => {
@@ -145,6 +163,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     }, LEADERBOARD_EVERY_MS);
     // Boxity events (events.ts): every client gets the live knob values when they change.
     const off = onKnobsChange((m) => this.broadcast("knobs", m));
+    this.clock.setInterval(() => this.arena.tick(), FFA.tickMs);
     this.onDispose = () => off();
   }
 
@@ -191,6 +210,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     // its next pose after a reconnect brings it back.
     const p = this.state.players.get(client.sessionId);
     if (p) p.area = "";
+    this.arena.leave(client.sessionId); // no frozen tank in the arena either; the client rejoins it
     try {
       await this.allowReconnection(client, RECONNECT_SECONDS);
     } catch {
@@ -221,6 +241,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     this.stored.delete(sessionId);
     this.videoProgress.delete(sessionId);
     this.lastChat.delete(sessionId);
+    this.arena.leave(sessionId);
     this.state.players.delete(sessionId);
     this.userIds.delete(sessionId);
     this.identified.delete(sessionId);

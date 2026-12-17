@@ -80,8 +80,3 @@ export function pickSpawn(others: { x: number; z: number }[], rnd: () => number 
 export function bounded(raw: unknown, lo: number, hi: number, fallback: number): number {
   return typeof raw === "number" && Number.isFinite(raw) ? clamp(raw, lo, hi) : fallback;
 }
-
-// The arena a client asks for: its Hub (world) room id, or "" (no Hub room: one shared arena).
-export function hubOf(raw: unknown): string {
-  return typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : "";
-}

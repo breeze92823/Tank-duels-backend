@@ -1,4 +1,5 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
+import { FfaPlayer } from "./FfaPlayer.js";
 
 // The live roster: who is in the room and what the others draw of them in the shared Hub
 // (presence.ts). Durable progress lives in Mongo (src/db.ts).
@@ -35,6 +36,7 @@ export type PlayerState = SchemaType<typeof PlayerState>;
 export const WorldState = schema(
   {
     players: t.map(PlayerState), // keyed by sessionId
+    ffa: t.map(FfaPlayer), // this room's Free-for-All arena (ffaArena.ts), keyed by sessionId
   },
   "WorldState",
 );

@@ -3,8 +3,8 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
 import { FFA } from "../src/constants.js";
-import { boundHit, bounded, hubOf, newBudget, pickSpawn, spawnOf } from "../src/ffa.js";
-import type { FfaState } from "../src/rooms/schema/FfaState.js";
+import { boundHit, bounded, newBudget, pickSpawn, spawnOf } from "../src/ffa.js";
+import type { WorldState } from "../src/rooms/schema/WorldState.js";
 import { sleep } from "./fakePlayers.js";
 import { testServer } from "./server.js";
 
@@ -47,16 +47,13 @@ describe("ffa (pure)", () => {
     assert.strictEqual(pickSpawn([], () => 0.999), FFA.spawnPoints - 1);
   });
 
-  it("bounds numbers and hub ids", () => {
+  it("bounds numbers", () => {
     assert.strictEqual(bounded(Infinity, 1, 5, 3), 3);
     assert.strictEqual(bounded(9, 1, 5, 3), 5);
-    assert.strictEqual(hubOf("AbC_12-x"), "AbC_12-x");
-    assert.strictEqual(hubOf("a b"), "");
-    assert.strictEqual(hubOf(7), "");
   });
 });
 
-describe("ffa (room)", () => {
+describe("ffa (inside the world room)", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
   before(async () => (colyseus = await testServer()));
   beforeEach(async () => await colyseus.cleanup());
@@ -64,26 +61,40 @@ describe("ffa (room)", () => {
   const stats = { maxHp: 100, dps: 1000, burst: 1000, power: 1000 };
 
   it("drops players straight in, counts kills, respawns after the delay", async () => {
-    const room = await colyseus.createRoom<FfaState>("ffa", { hub: "h1" });
-    const a = await colyseus.connectTo(room, { userId: "guest-a", username: "Ann", stats });
-    const b = await colyseus.connectTo(room, { userId: "guest-b", username: "Bo", stats });
+    const room = await colyseus.createRoom<WorldState>("world", {});
+    const a = await colyseus.connectTo(room, { userId: "guest-a", username: "Ann" });
+    const b = await colyseus.connectTo(room, { userId: "guest-b", username: "Bo" });
+    const c = await colyseus.connectTo(room, { userId: "guest-c", username: "Cy" }); // stays in the Hub
+    const fires: unknown[] = [];
+    b.onMessage("ffaFire", (m) => fires.push(m));
+    c.onMessage("ffaFire", () => assert.fail("only the arena sees shots"));
+    a.send("ffaJoin", { stats });
+    b.send("ffaJoin", { stats });
     await sleep(50);
-    const pa = room.state.players.get(a.sessionId)!;
-    const pb = room.state.players.get(b.sessionId)!;
+    assert.strictEqual(room.state.ffa.size, 2, "Cy never joined the arena");
+    assert.strictEqual(room.state.players.get(a.sessionId)!.area, "ffa");
+    const pa = room.state.ffa.get(a.sessionId)!;
+    const pb = room.state.ffa.get(b.sessionId)!;
+    assert.strictEqual(pa.username, "Ann", "name from the Hub roster");
     assert.ok(pa.alive && pb.alive, "alive at once: no lobby");
     assert.strictEqual(pb.life, 1);
     assert.ok(Math.hypot(pa.x - pb.x, pa.z - pb.z) > FFA.spawnRing, "Bo spawned away from Ann");
 
+    // Shots are relayed to the others in the arena only.
+    a.send("ffaFire", { w: "cannon", p: [0, 1, 0], d: [0, 0, 1] });
+    await sleep(50);
+    assert.strictEqual(fires.length, 1);
+
     // Bo is protected just after spawning.
-    a.send("hit", { target: b.sessionId, amount: 50 });
+    a.send("ffaHit", { target: b.sessionId, amount: 50 });
     await sleep(50);
     assert.strictEqual(pb.hp, 100, "spawn protection");
     assert.strictEqual(pa.safe, false, "Ann's own protection ended when she fired");
 
     await sleep(FFA.safeMs + 150);
     assert.strictEqual(pb.safe, false);
-    a.send("hit", { target: b.sessionId, amount: 60 });
-    a.send("hit", { target: b.sessionId, amount: 60 });
+    a.send("ffaHit", { target: b.sessionId, amount: 60 });
+    a.send("ffaHit", { target: b.sessionId, amount: 60 });
     await sleep(60);
     assert.strictEqual(pb.alive, false);
     assert.strictEqual(pb.deaths, 1);
@@ -91,32 +102,39 @@ describe("ffa (room)", () => {
     assert.strictEqual(pa.kills, 1);
 
     // Too early: refused. After the delay: back with full armour and a new life.
-    b.send("respawn");
+    b.send("ffaRespawn");
     await sleep(50);
     assert.strictEqual(pb.alive, false);
     await sleep(FFA.respawnMs);
-    b.send("respawn");
+    b.send("ffaRespawn");
     await sleep(50);
     assert.ok(pb.alive);
     assert.strictEqual(pb.hp, 100);
     assert.strictEqual(pb.life, 2);
     assert.ok(pb.safe);
 
-    // Leaving takes the tank away at once.
-    await b.leave();
+    // Leaving the arena takes the tank away at once (Bo stays in the world room)...
+    b.send("ffaLeave");
     await sleep(50);
-    assert.strictEqual(room.state.players.has(b.sessionId), false);
+    assert.strictEqual(room.state.ffa.has(b.sessionId), false);
+    assert.ok(room.state.players.has(b.sessionId));
+    // ...and so does leaving the world room.
+    await a.leave();
+    await sleep(50);
+    assert.strictEqual(room.state.ffa.size, 0);
   });
 
   it("re-sending stats can't heal", async () => {
-    const room = await colyseus.createRoom<FfaState>("ffa", { hub: "h2" });
-    const a = await colyseus.connectTo(room, { userId: "guest-a", username: "Ann", stats });
-    const b = await colyseus.connectTo(room, { userId: "guest-b", username: "Bo", stats });
+    const room = await colyseus.createRoom<WorldState>("world", {});
+    const a = await colyseus.connectTo(room, { userId: "guest-a", username: "Ann" });
+    const b = await colyseus.connectTo(room, { userId: "guest-b", username: "Bo" });
+    a.send("ffaJoin", { stats });
+    b.send("ffaJoin", { stats });
     await sleep(FFA.safeMs + 150);
-    a.send("hit", { target: b.sessionId, amount: 50 });
+    a.send("ffaHit", { target: b.sessionId, amount: 50 });
     await sleep(50);
-    b.send("stats", { ...stats, maxHp: 200 });
+    b.send("ffaStats", { ...stats, maxHp: 200 });
     await sleep(50);
-    assert.strictEqual(room.state.players.get(b.sessionId)!.hp, 100, "half of the new maximum");
+    assert.strictEqual(room.state.ffa.get(b.sessionId)!.hp, 100, "half of the new maximum");
   });
 });
