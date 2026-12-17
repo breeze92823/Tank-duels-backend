@@ -16,6 +16,7 @@ export interface Presence {
   paint: string;
   tiers: string;
   loadout: string;
+  country: string;
   avatar: string;
   emote: string;
   emoteAt: number;
@@ -29,11 +30,12 @@ type PlayerState = Presence;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const isId = (v: unknown): v is string => typeof v === "string" && ID_PATTERN.test(v);
-const AREAS = new Set(["", "hub"]);
+const AREAS = new Set(["", "hub", "ffa"]);
 
 // `pose` { x, y, z, qx, qy, qz, qw, turret, gun, speed, area }: the hull's position and rotation, the turret
-// yaw and gun elevation (rad, hull space), speed (m/s) and the area ("hub" = drawn by the others; "" =
-// somewhere they can't see: a duel, the Test Range, Bot Hunt). Bad numbers are dropped, not clamped to 0.
+// yaw and gun elevation (rad, hull space), speed (m/s) and the area ("hub" = drawn by the others; "ffa" = in
+// this Hub room's Free-for-All arena (the Launch Pad counts them); "" = somewhere they can't see: a duel,
+// the Test Range, Bot Hunt). Bad numbers are dropped, not clamped to 0.
 export function applyPose(p: PlayerState, msg: unknown): void {
   if (!msg || typeof msg !== "object") return;
   const m = msg as Record<string, unknown>;
@@ -57,8 +59,9 @@ export function applyPose(p: PlayerState, msg: unknown): void {
   if (finite(m.speed)) p.speed = clamp(m.speed, -b.speed, b.speed);
 }
 
-// `look` { paint, tiers: { line: level }, loadout: { main, secondary, support } }: the paint id, each
-// upgrade line's level (the client turns levels into Mk kits) and the equipped weapons. Roster strings:
+// `look` { paint, tiers: { line: level }, loadout: { main, secondary, support }, country }: the paint id, each
+// upgrade line's level (the client turns levels into Mk kits), the equipped weapons and the player's
+// country (ISO 3166-1 alpha-2, lower case: the flag on their antenna; "" = the paint's pennant). Roster strings:
 // tiers "line:level,...", loadout "main,secondary,support" ("" = none).
 export function applyLook(p: PlayerState, msg: unknown): void {
   if (!msg || typeof msg !== "object") return;
@@ -76,6 +79,7 @@ export function applyLook(p: PlayerState, msg: unknown): void {
     const l = m.loadout as Record<string, unknown>;
     p.loadout = ["main", "secondary", "support"].map((k) => (isId(l[k]) ? l[k] : "")).join(",");
   }
+  if (m.country === "" || (typeof m.country === "string" && /^[a-z]{2}$/.test(m.country))) p.country = m.country;
 }
 
 // `setAvatar` { avatar }: the Bloxity look { equipped, proportions, skin } as an opaque JSON string

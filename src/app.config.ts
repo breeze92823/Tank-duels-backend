@@ -12,8 +12,8 @@ const server = defineServer({
   rooms: {
     // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo.
     world: defineRoom(WorldRoom),
-    // Free-for-All matches (FfaRoom.ts): joinOrCreate("ffa", { band, ... }) groups players by Power band.
-    ffa: defineRoom(FfaRoom).filterBy(["band"]),
+    // Free-for-All arenas (FfaRoom.ts): joinOrCreate("ffa", { hub: <world roomId>, ... }), one per Hub room.
+    ffa: defineRoom(FfaRoom).filterBy(["hub"]),
   },
 
   express: (app) => {

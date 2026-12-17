@@ -48,34 +48,19 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 export const GUEST_ID_PREFIX = "guest-";
 
 // Free-for-All (rooms/FfaRoom.ts, ffa.ts; client config.js FFA: keep the shared numbers in step).
-// Last tank standing in the arena (client ARENA.half = 70 m), real players only. The server owns armour,
-// deaths, kills, the zone and the placings; each shooter's client reports its hits and they are bounded
-// here (hitBudget). Matchmaking: rooms are filtered by the Power band the client computes (`band`).
+// A drop-in respawn deathmatch in the arena (client ARENA.half = 70 m), real players only: one arena per
+// Hub room (client `joinOrCreate("ffa", { hub: <world roomId> })`, filtered by `hub`), open all the time,
+// join and leave whenever. The server owns armour, deaths, kills and respawns; each shooter's client
+// reports its hits and they are bounded here (hitBudget).
 export const FFA = {
-  maxPlayers: 8,
-  minPlayers: 2,
-  lobbyCountdown: 15, // s once minPlayers are in (a full room starts after fullCountdown)
-  fullCountdown: 3,
-  intro: 3, // s after the start before anyone may hurt anyone (the client's FIGHT countdown)
-  bands: 6, // Power bands 0..bands-1 (client FFA.bands boundaries)
+  maxPlayers: ROOM_MAX_CLIENTS, // everyone in a Hub room fits in its arena
   tickMs: 100,
-  resultsLinger: 12, // s the room stays up after the result before it closes
+  respawnMs: 3000, // dead for at least this long; the client asks (`respawn`) when its death screen is done
+  safeMs: 2000, // spawn protection: no damage taken (ends early when the player lands a hit)
   arenaHalf: 70,
-  spawnRing: 46, // m from the centre; slot i at angle (i + 0.5) / maxPlayers turns
+  spawnRing: 46, // m from the centre: spawnPoints points on the ring, facing the centre
+  spawnPoints: 12,
   spawnY: 0.9, // hull height over the arena floor at rest (the pose until the client's own arrives)
-  // The safe zone: a circle that starts over the whole arena and shrinks in steps; each step waits, then
-  // shrinks to `r` (m) over `shrink` s toward a random centre inside the old circle. `dps` = share of max
-  // armour lost per second outside the zone during that step.
-  zoneStart: 100, // covers the corners (70 x sqrt 2)
-  zoneCentreMax: 50, // |x|, |z| of a zone centre
-  zoneSteps: [
-    { wait: 25, shrink: 15, r: 70, dps: 0.03 },
-    { wait: 20, shrink: 15, r: 48, dps: 0.05 },
-    { wait: 20, shrink: 15, r: 30, dps: 0.07 },
-    { wait: 15, shrink: 12, r: 16, dps: 0.1 },
-    { wait: 12, shrink: 10, r: 6, dps: 0.15 },
-    { wait: 10, shrink: 10, r: 0, dps: 0.25 },
-  ],
   // Reported numbers (the client's own stats) and the bounds on reported hits.
   maxHpCap: 1e31, // armour (client hp grows ~x1.07 per level; generous)
   minHp: 50,

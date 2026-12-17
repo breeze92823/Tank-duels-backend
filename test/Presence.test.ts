@@ -31,6 +31,11 @@ describe("presence (pure)", () => {
     assert.strictEqual(p.paint, "crimson");
     assert.strictEqual(p.tiers, "armor:25,main:1");
     assert.strictEqual(p.loadout, "railgun,,");
+    assert.strictEqual(p.country, "");
+    applyLook(p, { country: "lk" });
+    assert.strictEqual(p.country, "lk");
+    applyLook(p, { country: "<script>" });
+    assert.strictEqual(p.country, "lk", "a bad country is ignored");
     applyAvatar(p, { avatar: "x".repeat(AVATAR_MAX_LEN + 1) });
     assert.strictEqual(p.avatar, "");
     applyEmote(p, { id: "000000000000000000000e01" }, 5);

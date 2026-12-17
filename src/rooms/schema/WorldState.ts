@@ -19,10 +19,11 @@ export const PlayerState = schema(
     turret: t.float32().default(0), // turret yaw, rad, hull space
     gun: t.float32().default(0), // gun elevation, rad
     speed: t.float32().default(0), // m/s, signed (track spin, dust)
-    // Look (`look`): paint id, "line:level,..." and "main,secondary,support" weapon ids.
+    // Look (`look`): paint id, "line:level,..." and "main,secondary,support" weapon ids, country.
     paint: t.string().default(""),
     tiers: t.string().default(""),
     loadout: t.string().default(""),
+    country: t.string().default(""), // ISO alpha-2, lower case: the antenna flag ("" = the paint's pennant)
     avatar: t.string().default(""), // Bloxity look JSON { equipped, proportions, skin }, "" = default crew
     emote: t.string().default(""), // Boxity emote id playing ("" = none)
     emoteAt: t.float64().default(0), // server ms the emote started (restarts it)
